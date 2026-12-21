@@ -475,5 +475,11 @@
         "name": "Cloud EDP"
       }
     }
+  },
+  "issues": {
+    "interface_closed": {
+      "title": "{name} : interface locale fermée",
+      "description": "Le compteur à {host} est sur le réseau mais refuse les connexions : son interface locale s’est fermée, par exemple après une coupure de courant. Home Assistant ne peut pas le lire tant qu’elle n’est pas rouverte.\n\nSur le modèle 4002, maintenez le bouton noir extérieur du compteur enfoncé : le voyant s’éteint, clignote une fois, puis clignote deux fois. Relâchez le bouton seulement après qu’il a clignoté deux fois. Sur d’autres modèles, la procédure peut différer : consultez le manuel de l’appareil.\n\nL’intégration continue de réessayer, et cet avis disparaît dès que le compteur est reconnecté."
+    }
   }
 }

@@ -475,5 +475,11 @@
         "name": "Cloud EDP"
       }
     }
+  },
+  "issues": {
+    "interface_closed": {
+      "title": "{name}: interface local fechada",
+      "description": "O contador em {host} está na rede mas recusa ligações: a interface local fechou-se, por exemplo depois de um corte de energia. O Home Assistant não o consegue ler até ser reaberta.\n\nNo modelo 4002, mantém premido o botão preto exterior do contador: o LED apaga-se, pisca uma vez e depois pisca duas vezes. Só larga o botão depois de piscar duas vezes. Noutros modelos pode ser diferente: consulta o manual do equipamento.\n\nA integração continua a tentar e este aviso desaparece quando o contador voltar a ligar."
+    }
   }
 }

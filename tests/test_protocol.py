@@ -128,3 +128,24 @@ class HTTPTests(unittest.IsolatedAsyncioTestCase):
             await runner.cleanup()
 
 if __name__=='__main__': unittest.main()
+
+
+class ConnectionRefusedTest(unittest.TestCase):
+    """Telling a closed local interface (refused) apart from a meter that is off."""
+
+    def test_refused(self):
+        import errno
+        connection_refused = protocol.connection_refused
+        self.assertTrue(connection_refused(ConnectionRefusedError(errno.ECONNREFUSED, 'refused')))
+        self.assertTrue(connection_refused(OSError(errno.ECONNREFUSED, 'refused')))
+        try:
+            try:
+                raise ConnectionRefusedError(errno.ECONNREFUSED, 'refused')
+            except OSError as inner:
+                raise ValueError('wrapped') from inner
+        except ValueError as outer:
+            self.assertTrue(connection_refused(outer))
+        self.assertFalse(connection_refused(TimeoutError()))
+        self.assertFalse(connection_refused(OSError(errno.EHOSTUNREACH, 'no route')))
+        self.assertFalse(connection_refused(ValueError('Not an EDP event stream')))
+

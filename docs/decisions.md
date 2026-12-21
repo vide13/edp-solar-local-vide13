@@ -133,3 +133,12 @@ A meter with `GERALBI` is described as the **house meter (grid)**: that is its s
 **Why.** Both reference meters report the total's power factor as 0.0 whatever the load, while each phase reports a real value. A sensor that is always 0.0 only adds noise.
 
 **Revisit if** a firmware starts reporting a real total power factor.
+
+### 18. A closed local interface raises a Repairs issue
+
+**Decision.** When the meter refuses connections for 3 minutes, the integration raises a Repairs issue that explains how to reopen the local interface with the button. The issue is cleared as soon as the meter streams data again, or when the entry is removed. A meter that does not answer at all (timeouts, no route) raises no issue.
+
+**Why.** After a power cut the meter can come back on the network with its local interface closed. The integration then retries forever and the entities stay unavailable, with nothing telling the user that a button press is needed. A refused connection means the meter is up but closed; a timeout usually means it is off, which fixes itself when power returns. The 3-minute delay avoids raising the issue during a reboot.
+
+**Revisit if** a firmware keeps the interface open across reboots, or answers differently when it is closed.
+

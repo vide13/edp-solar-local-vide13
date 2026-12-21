@@ -1,5 +1,6 @@
 """Independent client for the observed EDP local HTTP/SSE protocol."""
 import asyncio
+import errno
 import ipaddress
 import json
 import math
@@ -214,3 +215,16 @@ def meter_role(topology):
     if not roles:
         return 'unknown'
     return next(iter(roles)) if len(roles) == 1 else 'mixed'
+
+
+def connection_refused(exc):
+    """True when the error, or what caused it, is a refused TCP connection."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        for error in (exc, getattr(exc, 'os_error', None)):
+            if isinstance(error, ConnectionRefusedError) or getattr(error, 'errno', None) == errno.ECONNREFUSED:
+                return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+

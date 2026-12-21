@@ -155,3 +155,83 @@ async def test_disconnect_and_reconnect_are_logged(hass, mock_meter, caplog):
     assert 'EDP meter "EDP Solar" (192.168.1.50) reconnected' in caplog.text
     assert entry.runtime_data.available
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_closed_interface_raises_and_clears_repair_issue(hass, mock_meter, caplog):
+    """Refused connections (interface closed) raise a Repairs issue; reconnecting clears it."""
+    from homeassistant.helpers import issue_registry as ir
+    calls = 0
+    reconnect = asyncio.Event()
+
+    async def closed_then_open(session, host):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            for item in EVENTS:
+                yield item
+            raise ConnectionRefusedError(111, 'Connection refused')
+        if calls == 2:
+            raise ConnectionRefusedError(111, 'Connection refused')
+        await reconnect.wait()
+        for item in EVENTS:
+            yield item
+        await asyncio.Event().wait()
+
+    real_sleep = asyncio.sleep
+    issues = ir.async_get(hass)
+    issue_id = f'interface_closed_{MAC}'
+    with patch('custom_components.edp_solar_local.events', closed_then_open), \
+            patch('custom_components.edp_solar_local.CLOSED_ISSUE_AFTER', 0), \
+            patch('custom_components.edp_solar_local.asyncio.sleep', new=lambda _: real_sleep(0)):
+        entry = await _setup(hass)
+        for _ in range(100):
+            if issues.async_get_issue(DOMAIN, issue_id):
+                break
+            await real_sleep(0)
+        issue = issues.async_get_issue(DOMAIN, issue_id)
+        assert issue is not None
+        assert issue.translation_key == 'interface_closed'
+        assert issue.translation_placeholders == {'name': 'EDP Solar', 'host': '192.168.1.50'}
+        assert 'refused the connection: its local interface is closed' in caplog.text
+        assert not entry.runtime_data.available
+
+        reconnect.set()
+        for _ in range(100):
+            if entry.runtime_data.available:
+                break
+            await real_sleep(0)
+    assert entry.runtime_data.available
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_meter_off_raises_no_repair_issue(hass, mock_meter):
+    """A meter that times out (powered off) is not reported as a closed interface."""
+    from homeassistant.helpers import issue_registry as ir
+    from unittest.mock import AsyncMock
+    with patch('custom_components.edp_solar_local.probe', AsyncMock(side_effect=TimeoutError())), \
+            patch('custom_components.edp_solar_local.CLOSED_ISSUE_AFTER', 0):
+        entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title='EDP Solar',
+                                data={'host': '192.168.1.50', 'mac': MAC})
+        entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f'interface_closed_{MAC}') is None
+
+
+async def test_closed_interface_at_startup_raises_repair_issue(hass, mock_meter):
+    """If the interface is already closed when Home Assistant starts, the issue is raised too."""
+    from homeassistant.helpers import issue_registry as ir
+    from unittest.mock import AsyncMock
+    with patch('custom_components.edp_solar_local.probe', AsyncMock(side_effect=ConnectionRefusedError(111, 'refused'))), \
+            patch('custom_components.edp_solar_local.CLOSED_ISSUE_AFTER', 0):
+        entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title='EDP Solar',
+                                data={'host': '192.168.1.50', 'mac': MAC})
+        entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f'interface_closed_{MAC}') is not None
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, f'interface_closed_{MAC}') is None

@@ -475,5 +475,11 @@
         "name": "Cloud EDP"
       }
     }
+  },
+  "issues": {
+    "interface_closed": {
+      "title": "{name}: interfaccia locale chiusa",
+      "description": "Il contatore all’indirizzo {host} è in rete ma rifiuta le connessioni: la sua interfaccia locale si è chiusa, ad esempio dopo un’interruzione di corrente. Home Assistant non può leggerlo finché non viene riaperta.\n\nSul modello 4002, tieni premuto il pulsante nero esterno del contatore: il LED si spegne, lampeggia una volta e poi lampeggia due volte. Rilascia il pulsante solo dopo che ha lampeggiato due volte. Su altri modelli può essere diverso: consulta il manuale del dispositivo.\n\nL’integrazione continua a riprovare e questo avviso scompare quando il contatore è di nuovo connesso."
+    }
   }
 }

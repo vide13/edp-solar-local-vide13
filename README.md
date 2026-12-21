@@ -10,6 +10,8 @@ This integration is still an experimental beta. It has been tested on two meters
 
 The meter's local interface may stay closed until it is activated with the external black button. On model 4002, press and hold the button: the LED turns off, then blinks once, then blinks **twice**. Release it only after it blinks twice; releasing earlier did not open the interface. Other models may use a different procedure, so check the device manual. On some models the same button also starts pairing mode. Then scan again or retry the setup.
 
+If the meter comes back with its local interface closed, for example after a power cut, Home Assistant shows a notice in **Settings → Repairs** with these steps; it disappears once the meter is connected again.
+
 Do not remove electrical covers, reset the meter or change its Wi-Fi settings. No credentials, port forwarding or cloud service are needed. The integration sends a keepalive every 30 seconds, and only after it has verified the meter's identity and readings.
 
 ## Install via HACS

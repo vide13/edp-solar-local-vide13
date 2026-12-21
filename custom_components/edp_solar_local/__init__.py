@@ -1,20 +1,50 @@
 """EDP Solar Local integration."""
 import asyncio
 import logging
+import time
 
 import aiohttp
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import (
     DOMAIN, CONF_MAC, CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL, RECOMMENDED_MIN_UPDATE_INTERVAL)
-from .protocol import Snapshot, events, keepalive, normalize_mac, probe
+from .protocol import Snapshot, connection_refused, events, keepalive, normalize_mac, probe
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 EXPECTED_ERRORS = (ValueError, TimeoutError, aiohttp.ClientError, StopAsyncIteration, OSError)
+# A meter that is on the network but refuses connections has closed its local
+# interface (for example after a power cut). After this long, ask the user to
+# reopen it; a meter that is off times out instead and raises no issue.
+CLOSED_ISSUE_AFTER = 180
+
+
+def _issue_id(entry):
+    return f'interface_closed_{entry.data[CONF_MAC]}'
+
+
+def track_refused(hass, entry, exc):
+    """Raise a repair issue once the meter has refused connections for a while."""
+    refused = hass.data.setdefault(DOMAIN, {}).setdefault('refused_since', {})
+    if not connection_refused(exc):
+        refused.pop(entry.entry_id, None)
+        return False
+    since = refused.setdefault(entry.entry_id, time.monotonic())
+    if time.monotonic() - since >= CLOSED_ISSUE_AFTER:
+        ir.async_create_issue(
+            hass, DOMAIN, _issue_id(entry), is_fixable=False, severity=ir.IssueSeverity.WARNING,
+            translation_key='interface_closed',
+            translation_placeholders={'name': entry.title, 'host': entry.data[CONF_HOST]})
+    return True
+
+
+def clear_refused(hass, entry):
+    hass.data.get(DOMAIN, {}).get('refused_since', {}).pop(entry.entry_id, None)
+    ir.async_delete_issue(hass, DOMAIN, _issue_id(entry))
 
 
 class Meter:
@@ -55,6 +85,7 @@ class Meter:
                     if snapshot.info and normalize_mac(snapshot.info['macAddr']) != self.mac:
                         raise ValueError('Meter identity changed')
             self.snapshot = snapshot
+            clear_refused(self.hass, self.entry)
             if not self.available:
                 _LOGGER.info('EDP meter "%s" (%s) reconnected', self.entry.title, self.host)
             self.available = True
@@ -91,10 +122,16 @@ class Meter:
         while True:
             try:
                 await self._read()
-            except EXPECTED_ERRORS:
+            except EXPECTED_ERRORS as exc:
+                refused = track_refused(self.hass, self.entry, exc)
                 if self.available:
-                    _LOGGER.warning('EDP meter "%s" (%s) disconnected; retrying (maintenance mode may be required)',
-                                    self.entry.title, self.host)
+                    if refused:
+                        _LOGGER.warning('EDP meter "%s" (%s) refused the connection: its local interface is '
+                                        'closed; retrying (activate it with the button on the meter)',
+                                        self.entry.title, self.host)
+                    else:
+                        _LOGGER.warning('EDP meter "%s" (%s) disconnected; retrying (maintenance mode may be '
+                                        'required)', self.entry.title, self.host)
                     delay = 5
             except Exception:  # noqa: BLE001 - never let the loop die with stale values shown
                 _LOGGER.exception('Unexpected error reading EDP meter "%s" (%s); retrying',
@@ -121,13 +158,19 @@ async def async_setup_entry(hass, entry):
         if normalize_mac(snapshot.info['macAddr']) != entry.data[CONF_MAC]:
             raise ValueError('Meter identity changed')
     except (ValueError, TimeoutError, aiohttp.ClientError, OSError) as exc:
+        track_refused(hass, entry, exc)
         raise ConfigEntryNotReady('EDP local interface unavailable; check maintenance mode') from exc
+    clear_refused(hass, entry)
     meter = Meter(hass, entry, snapshot)
     warn_short_interval(meter.update_interval)
     entry.runtime_data = meter
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     meter.task = entry.async_create_background_task(hass, meter.run(), 'EDP local stream')
     return True
+
+
+async def async_remove_entry(hass, entry):
+    clear_refused(hass, entry)
 
 
 async def async_unload_entry(hass, entry):

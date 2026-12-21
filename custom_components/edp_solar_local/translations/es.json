@@ -475,5 +475,11 @@
         "name": "Nube de EDP"
       }
     }
+  },
+  "issues": {
+    "interface_closed": {
+      "title": "{name}: interfaz local cerrada",
+      "description": "El contador en {host} está en la red pero rechaza las conexiones: su interfaz local se ha cerrado, por ejemplo tras un corte de luz. Home Assistant no puede leerlo hasta que se vuelva a abrir.\n\nEn el modelo 4002, mantén pulsado el botón negro exterior del contador: el LED se apaga, parpadea una vez y después parpadea dos veces. Suelta el botón solo después de que parpadee dos veces. En otros modelos puede ser distinto: consulta el manual del dispositivo.\n\nLa integración sigue reintentando y este aviso desaparece cuando el contador vuelve a conectarse."
+    }
   }
 }
