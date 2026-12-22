@@ -10,7 +10,7 @@ This integration is still an experimental beta. It has been tested on two meters
 
 The meter's local interface may stay closed until it is activated with the external black button. On model 4002, press and hold the button: the LED turns off, then blinks once, then blinks **twice**. Release it only after it blinks twice; releasing earlier did not open the interface. Other models may use a different procedure, so check the device manual. On some models the same button also starts pairing mode. Then scan again or retry the setup.
 
-If the meter comes back with its local interface closed, for example after a power cut, Home Assistant shows a notice in **Settings → Repairs** with these steps; it disappears once the meter is connected again.
+If the meter comes back with its local interface closed, for example after a power cut or after Home Assistant was off for several minutes, Home Assistant shows a notice in **Settings → Repairs** with these steps; it disappears once the meter is connected again.
 
 Do not remove electrical covers, reset the meter or change its Wi-Fi settings. No credentials, port forwarding or cloud service are needed. The integration sends a keepalive every 30 seconds, and only after it has verified the meter's identity and readings.
 
@@ -33,7 +33,7 @@ Notes:
 - **Unwired phases start disabled.** A phase reading 0 V when the meter is added (for example the two unused phases of a single-phase inverter on a three-phase meter) has its sensors disabled by default. Enable them in the entity settings if needed.
 - **Updates every 10 seconds by default.** The meter streams a reading about every second; states are written at most every 10 seconds to spare the recorder. Change it under **Configure** on the integration (1–300 s, applies immediately). Values below 5 s need confirmation and log a warning: they make the recorder database grow much faster and can wear out SD cards.
 - **Energy dashboard: check the direction first.** On the observed production meter, negative power and energy are production, but do not assume that on every installation. Each sensor's `polarity_inverted` attribute shows whether the meter inverts that endpoint.
-- **Not included yet:** consumption and surplus sensors derived from the grid meter, because they need validated grid-meter readings.
+- **Each meter is read on its own.** The integration does not combine meters into home consumption or surplus sensors; use Home Assistant template helpers for that.
 - **Topology changes** may need an integration reload.
 
 ## Diagnostics

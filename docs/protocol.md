@@ -11,7 +11,11 @@ This is what an EDP Meter Wi-Fi sends on its local HTTP interface. It is based o
 | `/keepalive` | POST (empty body, `language: 0` header) | Yes, every 30 s | Keeps the local interface active. Sent only after identity and metering are verified. |
 | `wizard`, `houseCheck` | GET | No | Diagnostic reports from the device web page. Each takes up to 30 s, and `wizard` includes SIM/4G identifiers. |
 | `wifinetworks` | GET | No | Starts a Wi-Fi scan. |
-| `login`, `validatesession`, `networklogin`, `configuredevice`, `softreset`, `factoryreset` | POST/DELETE | **Never** | Authenticated admin actions. The integration is read-only and must never call them. |
+| `login` | POST | **Never** | Exchanges the device password for a session. |
+| `validatesession`, `configuredevice`, `softreset`, `factoryreset` | POST | **Never** | Admin actions. The device web page sends them with a `session_id` header from `login`. |
+| `networklogin` | POST/DELETE | **Never** | Joins or forgets a Wi-Fi network. The device web page sends it **without** a session; whether the meter then accepts it was not tested. |
+
+The integration is read-only and must never call the paths marked **Never**.
 
 ## SSE events
 

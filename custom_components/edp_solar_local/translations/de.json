@@ -479,7 +479,7 @@
   "issues": {
     "interface_closed": {
       "title": "{name}: lokale Schnittstelle geschlossen",
-      "description": "Der Zähler unter {host} ist im Netzwerk, lehnt aber Verbindungen ab: Seine lokale Schnittstelle wurde geschlossen, zum Beispiel nach einem Stromausfall. Home Assistant kann ihn erst wieder lesen, wenn sie erneut geöffnet ist.\n\nHalten Sie beim Modell 4002 die äußere schwarze Taste am Zähler gedrückt: Die LED erlischt, blinkt einmal und dann zweimal. Lassen Sie die Taste erst los, nachdem sie zweimal geblinkt hat. Bei anderen Modellen kann es abweichen: Siehe Gerätehandbuch.\n\nDie Integration versucht es weiter, und dieser Hinweis verschwindet, sobald der Zähler wieder verbunden ist."
+      "description": "Der Zähler unter {host} ist im Netzwerk, lehnt aber Verbindungen ab: Seine lokale Schnittstelle wurde geschlossen, zum Beispiel nach einem Stromausfall oder nachdem Home Assistant mehrere Minuten ausgeschaltet war. Home Assistant kann ihn erst wieder lesen, wenn sie erneut geöffnet ist.\n\nHalten Sie beim Modell 4002 die äußere schwarze Taste am Zähler gedrückt: Die LED erlischt, blinkt einmal und dann zweimal. Lassen Sie die Taste erst los, nachdem sie zweimal geblinkt hat. Bei anderen Modellen kann es abweichen: Siehe Gerätehandbuch.\n\nDie Integration versucht es weiter, und dieser Hinweis verschwindet, sobald der Zähler wieder verbunden ist."
     }
   }
 }

@@ -136,9 +136,14 @@ A meter with `GERALBI` is described as the **house meter (grid)**: that is its s
 
 ### 18. A closed local interface raises a Repairs issue
 
-**Decision.** When the meter refuses connections for 3 minutes, the integration raises a Repairs issue that explains how to reopen the local interface with the button. The issue is cleared as soon as the meter streams data again, or when the entry is removed. A meter that does not answer at all (timeouts, no route) raises no issue.
+**Decision.** When the meter refuses connections for 3 minutes, the integration raises a Repairs issue that explains how to reopen the local interface with the button. The issue is cleared as soon as the meter streams data again, or when the entry is disabled or removed. A meter that does not answer at all (timeouts, no route) raises no issue.
 
-**Why.** After a power cut the meter can come back on the network with its local interface closed. The integration then retries forever and the entities stay unavailable, with nothing telling the user that a button press is needed. A refused connection means the meter is up but closed; a timeout usually means it is off, which fixes itself when power returns. The 3-minute delay avoids raising the issue during a reboot.
+**Why.** After a power cut the meter can come back on the network with its local interface closed. It also closes when it gets no keepalive for some minutes: both reference meters closed during a Home Assistant outage of about 7 minutes, while an outage of about 1 minute did not close the one that was open. The integration then retries forever and the entities stay unavailable, with nothing telling the user that a button press is needed. A refused connection means the meter is up but closed; a timeout usually means it is off, which fixes itself when power returns. The 3-minute delay avoids raising the issue during a reboot.
 
 **Revisit if** a firmware keeps the interface open across reboots, or answers differently when it is closed.
 
+### 19. Only the stream decides availability
+
+**Decision.** A failed keepalive is retried after 10 seconds and never marks the meter unavailable. Three failures in a row log one warning. Entities become unavailable only when the event stream itself fails or stops sending readings for 40 seconds.
+
+**Why.** A keepalive only asks the meter to keep its interface open; it says nothing about the readings. Closing a working stream because one request timed out made every entity unavailable for no reason. If the meter really closes its interface, the stream fails by itself.
