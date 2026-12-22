@@ -36,12 +36,13 @@ jobs:
       - run: pip install aiohttp pytest-homeassistant-custom-component
       # The integration depends on the dhcp and network components. Install their
       # requirements at the versions the installed Home Assistant pins: the latest
-      # ones can conflict with it.
+      # ones can conflict with it. The test plugin patches habluetooth, so that
+      # one must match too.
       - name: Install dhcp and network requirements
         run: |
           constraints=$(python -c "import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec('homeassistant').origin).parent / 'package_constraints.txt')")
-          pip install -c "$constraints" aiodhcpwatcher aiodiscover cached-ipaddress ifaddr
-      - run: pip list | grep -iE "homeassistant|aiodiscover|aiodns"
+          pip install -c "$constraints" aiodhcpwatcher aiodiscover cached-ipaddress ifaddr habluetooth
+      - run: pip list | grep -iE "homeassistant|aiodiscover|aiodns|habluetooth"
       # Separate runs: the HA plugin blocks sockets, and the protocol test
       # needs a local HTTP server.
       - name: Protocol tests
