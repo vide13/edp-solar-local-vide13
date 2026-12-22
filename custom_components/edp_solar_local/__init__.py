@@ -5,6 +5,7 @@ import time
 
 import aiohttp
 from homeassistant.const import CONF_HOST, Platform
+from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -18,9 +19,14 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 EXPECTED_ERRORS = (ValueError, TimeoutError, aiohttp.ClientError, StopAsyncIteration, OSError)
 # A meter that is on the network but refuses connections has closed its local
-# interface (for example after a power cut). After this long, ask the user to
-# reopen it; a meter that is off times out instead and raises no issue.
+# interface (for example after a power cut, or a long time without keepalives).
+# After this many seconds, ask the user to reopen it; a meter that is off times
+# out instead and raises no issue.
 CLOSED_ISSUE_AFTER = 180
+KEEPALIVE_INTERVAL = 30
+KEEPALIVE_RETRY = 10
+# Failed keepalives in a row before a warning is logged.
+KEEPALIVE_WARN_AFTER = 3
 
 
 def _issue_id(entry):
@@ -29,7 +35,8 @@ def _issue_id(entry):
 
 def track_refused(hass, entry, exc):
     """Raise a repair issue once the meter has refused connections for a while."""
-    refused = hass.data.setdefault(DOMAIN, {}).setdefault('refused_since', {})
+    data = hass.data.setdefault(DOMAIN, {})
+    refused = data.setdefault('refused_since', {})
     if not connection_refused(exc):
         refused.pop(entry.entry_id, None)
         return False
@@ -39,12 +46,30 @@ def track_refused(hass, entry, exc):
             hass, DOMAIN, _issue_id(entry), is_fixable=False, severity=ir.IssueSeverity.WARNING,
             translation_key='interface_closed',
             translation_placeholders={'name': entry.title, 'host': entry.data[CONF_HOST]})
+        # A disabled meter is not retried, so nothing else would clear the issue.
+        # Watch the entry's state: Home Assistant does not call async_unload_entry
+        # for an entry that is still waiting to retry its setup.
+        watched = data.setdefault('watched', set())
+        if entry.entry_id not in watched:
+            watched.add(entry.entry_id)
+
+            @callback
+            def clear_if_disabled():
+                if entry.disabled_by:
+                    clear_refused(hass, entry)
+
+            entry.async_on_state_change(clear_if_disabled)
     return True
 
 
 def clear_refused(hass, entry):
     hass.data.get(DOMAIN, {}).get('refused_since', {}).pop(entry.entry_id, None)
     ir.async_delete_issue(hass, DOMAIN, _issue_id(entry))
+
+
+def _reason(exc):
+    """Short text for the log; some errors, such as timeouts, have no message."""
+    return f'{type(exc).__name__}: {exc}' if str(exc) else type(exc).__name__
 
 
 class Meter:
@@ -56,6 +81,7 @@ class Meter:
         self.mac = entry.data[CONF_MAC]
         self.snapshot = snapshot
         self.available = True
+        self.refused_logged = False
         self.signal = f'{DOMAIN}_{entry.entry_id}'
         self.task = None
 
@@ -68,9 +94,22 @@ class Meter:
         async_dispatcher_send(self.hass, self.signal)
 
     async def _keepalive_loop(self):
+        """Keep the interface open. The stream alone decides availability, so a
+        failed keepalive is retried and never drops readings that still arrive."""
+        failures = 0
         while True:
-            await keepalive(self.session, self.host)
-            await asyncio.sleep(30)
+            try:
+                await keepalive(self.session, self.host)
+            except EXPECTED_ERRORS as exc:
+                failures += 1
+                if failures == KEEPALIVE_WARN_AFTER:
+                    _LOGGER.warning('EDP meter "%s" (%s) has not accepted %s keepalives in a row (%s); '
+                                    'it may close its local interface',
+                                    self.entry.title, self.host, failures, _reason(exc))
+                await asyncio.sleep(KEEPALIVE_RETRY)
+            else:
+                failures = 0
+                await asyncio.sleep(KEEPALIVE_INTERVAL)
 
     async def _read(self):
         snapshot = Snapshot()
@@ -89,6 +128,7 @@ class Meter:
             if not self.available:
                 _LOGGER.info('EDP meter "%s" (%s) reconnected', self.entry.title, self.host)
             self.available = True
+            self.refused_logged = False
             self.notify()
             keep_task = asyncio.create_task(self._keepalive_loop())
             loop = asyncio.get_running_loop()
@@ -124,14 +164,17 @@ class Meter:
                 await self._read()
             except EXPECTED_ERRORS as exc:
                 refused = track_refused(self.hass, self.entry, exc)
+                # The first error is usually the dropped stream; refusals follow
+                # on the retries, so they are logged once on their own.
+                if refused and not self.refused_logged:
+                    self.refused_logged = True
+                    _LOGGER.warning('EDP meter "%s" (%s) refused the connection: its local interface is '
+                                    'closed; retrying (activate it with the button on the meter)',
+                                    self.entry.title, self.host)
+                elif self.available:
+                    _LOGGER.warning('EDP meter "%s" (%s) disconnected (%s); retrying (maintenance mode may be '
+                                    'required)', self.entry.title, self.host, _reason(exc))
                 if self.available:
-                    if refused:
-                        _LOGGER.warning('EDP meter "%s" (%s) refused the connection: its local interface is '
-                                        'closed; retrying (activate it with the button on the meter)',
-                                        self.entry.title, self.host)
-                    else:
-                        _LOGGER.warning('EDP meter "%s" (%s) disconnected; retrying (maintenance mode may be '
-                                        'required)', self.entry.title, self.host)
                     delay = 5
             except Exception:  # noqa: BLE001 - never let the loop die with stale values shown
                 _LOGGER.exception('Unexpected error reading EDP meter "%s" (%s); retrying',

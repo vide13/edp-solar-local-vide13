@@ -2,13 +2,14 @@
 import asyncio
 from unittest.mock import patch
 
+import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_ON
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.edp_solar_local.const import DOMAIN
-from .conftest import EVENTS, HOUSE_MAC, MAC
+from .conftest import EVENTS, HOUSE_MAC, MAC, snapshot
 
 
 async def _setup(hass, mac=MAC, title='EDP Solar'):
@@ -166,10 +167,10 @@ async def test_closed_interface_raises_and_clears_repair_issue(hass, mock_meter,
     async def closed_then_open(session, host):
         nonlocal calls
         calls += 1
-        if calls == 1:
+        if calls == 1:  # the open stream drops first; only the retry is refused
             for item in EVENTS:
                 yield item
-            raise ConnectionRefusedError(111, 'Connection refused')
+            raise ConnectionResetError('Connection reset')
         if calls == 2:
             raise ConnectionRefusedError(111, 'Connection refused')
         await reconnect.wait()
@@ -192,7 +193,8 @@ async def test_closed_interface_raises_and_clears_repair_issue(hass, mock_meter,
         assert issue is not None
         assert issue.translation_key == 'interface_closed'
         assert issue.translation_placeholders == {'name': 'EDP Solar', 'host': '192.168.1.50'}
-        assert 'refused the connection: its local interface is closed' in caplog.text
+        assert 'disconnected (ConnectionResetError: Connection reset)' in caplog.text
+        assert caplog.text.count('refused the connection: its local interface is closed') == 1
         assert not entry.runtime_data.available
 
         reconnect.set()
@@ -235,3 +237,68 @@ async def test_closed_interface_at_startup_raises_repair_issue(hass, mock_meter)
     assert ir.async_get(hass).async_get_issue(DOMAIN, f'interface_closed_{MAC}') is not None
     await hass.config_entries.async_remove(entry.entry_id)
     assert ir.async_get(hass).async_get_issue(DOMAIN, f'interface_closed_{MAC}') is None
+
+
+async def test_failed_keepalives_do_not_drop_readings(hass, mock_meter, caplog):
+    """Readings keep arriving, so failed keepalives warn once and never make the meter unavailable."""
+    streams = keepalives = 0
+
+    async def healthy(session, host):
+        nonlocal streams
+        streams += 1
+        while True:
+            for item in EVENTS:
+                yield item
+                await real_sleep(0)
+
+    async def failing_keepalive(session, host):
+        nonlocal keepalives
+        keepalives += 1
+        if keepalives <= 5:
+            raise TimeoutError
+
+    real_sleep = asyncio.sleep
+    with patch('custom_components.edp_solar_local.events', healthy), \
+            patch('custom_components.edp_solar_local.keepalive', failing_keepalive), \
+            patch('custom_components.edp_solar_local.asyncio.sleep', new=lambda _: real_sleep(0)):
+        entry = await _setup(hass)
+        for _ in range(200):
+            if keepalives > 6:
+                break
+            await real_sleep(0)
+        assert keepalives > 6
+        assert entry.runtime_data.available
+        assert streams == 1
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert caplog.text.count('has not accepted 3 keepalives in a row (TimeoutError)') == 1
+    assert 'disconnected' not in caplog.text
+
+
+@pytest.mark.parametrize('loaded', [True, False])
+async def test_disabling_the_meter_clears_repair_issue(hass, mock_meter, loaded):
+    """A disabled meter is not retried, so its notice must not stay behind."""
+    from homeassistant.config_entries import ConfigEntryDisabler
+    from homeassistant.helpers import issue_registry as ir
+    from unittest.mock import AsyncMock
+    refused = ConnectionRefusedError(111, 'refused')
+
+    async def closed(session, host):
+        raise refused
+        yield
+
+    probe = AsyncMock(return_value=snapshot()) if loaded else AsyncMock(side_effect=refused)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title='EDP Solar',
+                            data={'host': '192.168.1.50', 'mac': MAC})
+    entry.add_to_hass(hass)
+    issue_id = f'interface_closed_{MAC}'
+    with patch('custom_components.edp_solar_local.probe', probe), \
+            patch('custom_components.edp_solar_local.events', closed), \
+            patch('custom_components.edp_solar_local.CLOSED_ISSUE_AFTER', 0):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        await asyncio.sleep(0)
+        assert entry.state is (ConfigEntryState.LOADED if loaded else ConfigEntryState.SETUP_RETRY)
+        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+        await hass.config_entries.async_set_disabled_by(entry.entry_id, ConfigEntryDisabler.USER)
+        await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
