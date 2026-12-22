@@ -16,6 +16,8 @@ jobs:
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
+    # HACS checks repository settings (description, issues) that forks don't inherit.
+    if: ${{ !github.event.repository.fork }}
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main
@@ -30,9 +32,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
-      # The integration depends on the dhcp and network components; install their requirements.
-      - run: pip install aiohttp pytest-homeassistant-custom-component aiodhcpwatcher aiodiscover cached-ipaddress ifaddr
+          python-version: "3.14"  # required by Home Assistant 2026.11, the minimum in hacs.json
+      - run: pip install aiohttp pytest-homeassistant-custom-component
+      # The integration depends on the dhcp and network components. Install their
+      # requirements at the versions the installed Home Assistant pins: the latest
+      # ones can conflict with it.
+      - name: Install dhcp and network requirements
+        run: |
+          constraints=$(python -c "import importlib.util, pathlib; print(pathlib.Path(importlib.util.find_spec('homeassistant').origin).parent / 'package_constraints.txt')")
+          pip install -c "$constraints" aiodhcpwatcher aiodiscover cached-ipaddress ifaddr
+      - run: pip list | grep -iE "homeassistant|aiodiscover|aiodns"
       # Separate runs: the HA plugin blocks sockets, and the protocol test
       # needs a local HTTP server.
       - name: Protocol tests
