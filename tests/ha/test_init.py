@@ -302,3 +302,32 @@ async def test_disabling_the_meter_clears_repair_issue(hass, mock_meter, loaded)
         await hass.config_entries.async_set_disabled_by(entry.entry_id, ConfigEntryDisabler.USER)
         await hass.async_block_till_done()
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_repair_flow_retries_on_demand(hass, mock_meter):
+    """Retry reports a meter that is still closed, then connects once it is open."""
+    from homeassistant.helpers import issue_registry as ir
+    from unittest.mock import AsyncMock
+    from custom_components.edp_solar_local.repairs import async_create_fix_flow
+    probe = AsyncMock(side_effect=ConnectionRefusedError(111, 'refused'))
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=MAC, title='EDP Solar',
+                            data={'host': '192.168.1.50', 'mac': MAC})
+    entry.add_to_hass(hass)
+    issue_id = f'interface_closed_{MAC}'
+    with patch('custom_components.edp_solar_local.probe', probe), \
+            patch('custom_components.edp_solar_local.CLOSED_ISSUE_AFTER', 0):
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+        assert issue.is_fixable
+        flow = await async_create_fix_flow(hass, issue_id, issue.data)
+        flow.hass = hass
+        assert (await flow.async_step_init())['step_id'] == 'confirm'
+        assert (await flow.async_step_confirm({}))['errors'] == {'base': 'still_closed'}
+        probe.side_effect = TimeoutError()
+        assert (await flow.async_step_confirm({}))['errors'] == {'base': 'cannot_connect'}
+        probe.side_effect = None
+        probe.return_value = snapshot()
+        assert (await flow.async_step_confirm({}))['type'] == 'create_entry'
+    assert entry.state is ConfigEntryState.LOADED
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None

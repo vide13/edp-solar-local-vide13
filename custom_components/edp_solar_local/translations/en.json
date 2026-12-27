@@ -479,7 +479,22 @@
   "issues": {
     "interface_closed": {
       "title": "{name}: local interface closed",
-      "description": "The meter at {host} is on the network but refuses connections: its local interface has closed, for example after a power cut or after Home Assistant was off for several minutes. Home Assistant cannot read it until it is reopened.\n\nOn model 4002, press and hold the external black button on the meter: the LED turns off, then blinks once, then blinks twice. Release the button only after it blinks twice. Other models may differ: check the device manual.\n\nThe integration keeps retrying, and this notice disappears once the meter is connected again."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "{name}: local interface closed",
+            "description": "The meter at {host} is on the network but refuses connections: its local interface has closed, for example after a power cut or after Home Assistant was off for several minutes. Home Assistant cannot read it until it is reopened.\n\nOn model 4002, press and hold the external black button on the meter: the LED turns off, then blinks once, then blinks twice. Release the button only after it blinks twice. Other models may differ: check the device manual.\n\nThe integration keeps retrying, and this notice disappears once the meter is connected again.",
+            "submit": "Retry now"
+          }
+        },
+        "error": {
+          "still_closed": "The meter still refuses connections. Reopen its local interface with the button, then try again.",
+          "cannot_connect": "The meter did not answer. Check that it is powered and on the network, then try again."
+        },
+        "abort": {
+          "not_available": "This meter was removed or disabled."
+        }
+      }
     }
   }
 }

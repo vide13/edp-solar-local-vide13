@@ -43,7 +43,8 @@ def track_refused(hass, entry, exc):
     since = refused.setdefault(entry.entry_id, time.monotonic())
     if time.monotonic() - since >= CLOSED_ISSUE_AFTER:
         ir.async_create_issue(
-            hass, DOMAIN, _issue_id(entry), is_fixable=False, severity=ir.IssueSeverity.WARNING,
+            hass, DOMAIN, _issue_id(entry), data={'entry_id': entry.entry_id}, is_fixable=True,
+            severity=ir.IssueSeverity.WARNING,
             translation_key='interface_closed',
             translation_placeholders={'name': entry.title, 'host': entry.data[CONF_HOST]})
         # A disabled meter is not retried, so nothing else would clear the issue.
